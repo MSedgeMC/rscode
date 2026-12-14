@@ -16,7 +16,6 @@ use super::Workbench;
 use super::activity::{BadgeContent, visible_badge};
 use super::hover::{HoverContent, HoverOptions, HoverPosition};
 use super::layout::{Alignment, Part, Position};
-use super::part_navigation::FocusPart;
 use super::view_locations::{is_generated_container, location_code};
 use crate::commands::Outcome;
 use crate::menus::MenuAction;
@@ -146,11 +145,14 @@ impl Workbench {
     /// panelActions.ts and auxiliaryBarActions.ts.
     pub(super) fn register_panel_actions(&mut self) {
         self.commands.register("workbench.action.togglePanel", |workbench, _, window, cx| {
-            workbench.set_panel_visible(!workbench.is_part_visible(Part::Panel), window, cx);
+            match workbench.is_part_visible(Part::Panel) {
+                true => workbench.hide_panel(cx),
+                false => workbench.show_panel_focused(window, cx),
+            }
             Outcome::done()
         });
-        self.commands.register("workbench.action.closePanel", |workbench, _, window, cx| {
-            workbench.set_panel_visible(false, window, cx);
+        self.commands.register("workbench.action.closePanel", |workbench, _, _, cx| {
+            workbench.hide_panel(cx);
             Outcome::done()
         });
         for (command, source, destination) in [("workbench.action.movePanelToSecondarySideBar", Part::Panel, Part::AuxiliaryBar), ("workbench.action.moveSecondarySideBarToPanel", Part::AuxiliaryBar, Part::Panel)] {
@@ -297,24 +299,17 @@ impl Workbench {
         }
     }
 
-    /// `setPanelHidden(true)`: a maximized panel gives the editor back first.
+    /// `setPanelHidden(true)`: a maximized panel gives the editor back first, and the focus with it.
     pub(super) fn hide_panel(&mut self, cx: &mut Context<Self>) {
         self.set_part_hidden(Part::Panel, true, cx);
         self.editors_changed(cx);
     }
 
-    /// `setPanelHidden`: showing the panel focuses its active view; hiding it gives the editor back the focus the
-    /// panel had (panelActions.ts toggle and close).
-    fn set_panel_visible(&mut self, visible: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if visible {
-            self.show_panel(cx);
+    /// `setPanelHidden(false)` opens the panel's view focused; with no view to open nothing takes the focus.
+    fn show_panel_focused(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_panel(cx);
+        if self.active_container_in(Part::Panel).is_some() {
             self.focus_pane_composite(Part::Panel, window, cx);
-        } else {
-            let focused = matches!(self.focused_part(window, cx), Some(FocusPart::Panel));
-            self.hide_panel(cx);
-            if focused {
-                self.focus_group(self.editors.id, window, cx);
-            }
         }
     }
 
