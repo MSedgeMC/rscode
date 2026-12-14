@@ -257,7 +257,7 @@ impl Workbench {
         };
         if in_active_diff {
             // diffEditorWidget.ts `revertRangeMappings` runs the edits on `this._editors.modified`, whichever side has the focus.
-            let Some(model_id) = self.editors.model(scheme, path).map(|editor| editor.model_id) else { return crate::commands::Outcome::done() };
+            let Some(model_id) = self.editors.active_diff().and_then(|input| self.editors.diff_modified(input)).map(|editor| editor.model_id) else { return crate::commands::Outcome::done() };
             return self.with_code_editor(model_id, move |workbench| workbench.run_indenting(move |editor, _| editor.execute_edits(edits.clone(), None, EditReason::Unknown("revert")).into_iter().collect(), cx));
         }
         let Some(model) = self.editors.model_mut(scheme, path) else { return crate::commands::Outcome::done() };
@@ -540,12 +540,21 @@ mod tests {
         draw(cx);
         let focused = workbench.read_with(cx, |workbench, _| workbench.editors.active().unwrap().document().path.clone());
         assert_eq!(focused, a, "the original side has the focus");
+        let caret = vec![crate::editor::Selection::caret(Position::new(4, 1))];
+        workbench.update(cx, |workbench, _| workbench.editors.active_diff_modified_mut().unwrap().selections = caret.clone());
         let revert = cx.debug_bounds("diff-hunk-diff-gutter-0-diffEditor.revert-arrow-right").expect("the change shows Revert Block");
         cx.simulate_click(revert.center(), gpui::Modifiers::default());
         draw(cx);
         let (original, modified) = workbench.read_with(cx, |workbench, _| (workbench.editors.model("file", &a).unwrap().document().lines.join("\n"), workbench.editors.model("file", &b).unwrap().document().lines.join("\n")));
         assert_eq!(modified, "a\nb\nc\nd\n", "the block goes into the modified side");
         assert_eq!(original, "a\nb\nc\nd\n", "the original side keeps its text");
+        // The undo element keeps the cursors of the editor that ran the edit: the diff's own modified editor.
+        let undone = workbench.update(cx, |workbench, _| {
+            let editor = workbench.editors.active_diff_modified_mut().unwrap();
+            editor.undo();
+            editor.selections.clone()
+        });
+        assert_eq!(undone, caret, "the revert ran in the diff's modified editor");
         std::fs::remove_dir_all(dir).unwrap();
     }
 }
